@@ -1,0 +1,198 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AssetType {
+  STOCK
+  ETF
+}
+
+enum OpportunityClassification {
+  ATTRACTIVE_PULLBACK
+  WATCH
+  NEUTRAL
+  HIGH_RISK
+  INSUFFICIENT_DATA
+}
+
+model Company {
+  id                String                @id @default(cuid())
+  symbol            String                @unique
+  name              String
+  exchange          String?
+  assetType         AssetType             @default(STOCK) @map("asset_type")
+  cik               String?               @unique
+  sector            String?
+  industry          String?
+  country           String?
+  description       String?
+  marketCap         Decimal?              @map("market_cap") @db.Decimal(24, 2)
+  profileSource     String?               @map("profile_source")
+  profileFetchedAt  DateTime?             @map("profile_fetched_at")
+  secFactsFetchedAt DateTime?             @map("sec_facts_fetched_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+  prices            PriceHistory[]
+  fundamentals      CompanyFundamentals[]
+  earnings          EarningsEvent[]
+  filings           Filing[]
+  signals           OpportunitySignal[]
+  syncAttempts      SyncAttempt[]
+
+  @@map("companies")
+}
+
+model PriceHistory {
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  open          Decimal  @db.Decimal(18, 6)
+  high          Decimal  @db.Decimal(18, 6)
+  low           Decimal  @db.Decimal(18, 6)
+  close         Decimal  @db.Decimal(18, 6)
+  adjustedClose Decimal? @map("adjusted_close") @db.Decimal(18, 6)
+  volume        BigInt
+  source        String   @default("ALPHA_VANTAGE")
+  fetchedAt     DateTime @default(now()) @map("fetched_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([companyId, date])
+  @@index([companyId, date(sort: Desc)])
+  @@map("price_history")
+}
+
+model CompanyFundamentals {
+  id                String   @id @default(cuid())
+  companyId         String   @map("company_id")
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  asOfDate          DateTime @map("as_of_date") @db.Date
+  periodType        String   @default("ANNUAL") @map("period_type")
+  currency          String?
+  source            String   @default("ALPHA_VANTAGE")
+  fetchedAt         DateTime @default(now()) @map("fetched_at")
+  revenue           Decimal? @db.Decimal(24, 2)
+  revenueGrowth     Float?   @map("revenue_growth")
+  grossProfit       Decimal? @map("gross_profit") @db.Decimal(24, 2)
+  grossMargin       Float?   @map("gross_margin")
+  operatingIncome   Decimal? @map("operating_income") @db.Decimal(24, 2)
+  operatingMargin   Float?   @map("operating_margin")
+  netIncome         Decimal? @map("net_income") @db.Decimal(24, 2)
+  eps               Float?
+  epsGrowth         Float?   @map("eps_growth")
+  freeCashFlow      Decimal? @map("free_cash_flow") @db.Decimal(24, 2)
+  cash              Decimal? @db.Decimal(24, 2)
+  totalDebt         Decimal? @map("total_debt") @db.Decimal(24, 2)
+  sharesOutstanding Decimal? @map("shares_outstanding") @db.Decimal(24, 2)
+  peRatio           Float?   @map("pe_ratio")
+  forwardPe         Float?   @map("forward_pe")
+  pegRatio          Float?   @map("peg_ratio")
+  priceToSales      Float?   @map("price_to_sales")
+  priceToBook       Float?   @map("price_to_book")
+  roe               Float?
+  roic              Float?
+  debtToEquity      Float?   @map("debt_to_equity")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@unique([companyId, asOfDate])
+  @@index([companyId, asOfDate(sort: Desc)])
+  @@map("company_fundamentals")
+}
+
+model EarningsEvent {
+  id               String    @id @default(cuid())
+  companyId        String    @map("company_id")
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalDate       DateTime  @map("fiscal_date") @db.Date
+  reportedDate     DateTime? @map("reported_date") @db.Date
+  estimatedEps     Float?    @map("estimated_eps")
+  reportedEps      Float?    @map("reported_eps")
+  estimatedRevenue Decimal?  @map("estimated_revenue") @db.Decimal(24, 2)
+  reportedRevenue  Decimal?  @map("reported_revenue") @db.Decimal(24, 2)
+  surprise         Float?
+  source           String    @default("ALPHA_VANTAGE")
+  fetchedAt        DateTime  @default(now()) @map("fetched_at")
+
+  @@unique([companyId, fiscalDate])
+  @@map("earnings_events")
+}
+
+model Filing {
+  id              String    @id @default(cuid())
+  companyId       String    @map("company_id")
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accessionNumber String    @map("accession_number")
+  formType        String    @map("form_type")
+  filingDate      DateTime  @map("filing_date") @db.Date
+  reportDate      DateTime? @map("report_date") @db.Date
+  primaryDocument String?   @map("primary_document")
+  filingUrl       String    @map("filing_url")
+  source          String    @default("SEC_EDGAR")
+  fetchedAt       DateTime  @default(now()) @map("fetched_at")
+
+  @@unique([companyId, accessionNumber])
+  @@index([companyId, filingDate(sort: Desc)])
+  @@map("filings")
+}
+
+model OpportunitySignal {
+  id                   String                    @id @default(cuid())
+  companyId            String                    @map("company_id")
+  company              Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  calculatedAt         DateTime                  @default(now()) @map("calculated_at")
+  priceChange          Float?                    @map("price_change")
+  valuationScore       Float?                    @map("valuation_score")
+  qualityScore         Float?                    @map("quality_score")
+  growthScore          Float?                    @map("growth_score")
+  financialHealthScore Float?                    @map("financial_health_score")
+  pullbackScore        Float?                    @map("pullback_score")
+  riskScore            Float?                    @map("risk_score")
+  overallScore         Float?                    @map("overall_score")
+  classification       OpportunityClassification
+  riskClassification   String                    @map("risk_classification")
+  reasons              Json
+  risks                Json
+  confidence           Float                     @default(0)
+
+  @@index([companyId, calculatedAt(sort: Desc)])
+  @@map("opportunity_signals")
+}
+
+model SyncRun {
+  id               String        @id @default(cuid())
+  startedAt        DateTime      @default(now()) @map("started_at")
+  completedAt      DateTime?     @map("completed_at")
+  status           String
+  symbolsAttempted Int           @default(0) @map("symbols_attempted")
+  symbolsSucceeded Int           @default(0) @map("symbols_succeeded")
+  symbolsFailed    Int           @default(0) @map("symbols_failed")
+  attempts         SyncAttempt[]
+
+  @@index([startedAt(sort: Desc)])
+  @@map("sync_runs")
+}
+
+model SyncAttempt {
+  id           String    @id @default(cuid())
+  runId        String    @map("run_id")
+  run          SyncRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  companyId    String?   @map("company_id")
+  company      Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  symbol       String
+  provider     String
+  status       String
+  errorCode    String?   @map("error_code")
+  errorMessage String?   @map("error_message")
+  retryable    Boolean   @default(false)
+  startedAt    DateTime  @default(now()) @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+
+  @@index([runId])
+  @@index([provider, status, completedAt(sort: Desc)])
+  @@map("sync_attempts")
+}

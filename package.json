@@ -1,0 +1,25 @@
+{
+  "name": "market-beacon",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @market-beacon/api\" \"npm run dev -w @market-beacon/web\"",
+    "build": "npm run build -w @market-beacon/shared && npm run build -w @market-beacon/api && npm run build -w @market-beacon/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @market-beacon/api",
+    "db:migrate": "npm run db:migrate -w @market-beacon/api",
+    "db:seed": "npm run db:seed -w @market-beacon/api",
+    "sync:smoke-test": "npm run sync:smoke-test -w @market-beacon/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.15.34",
+    "concurrently": "^9.2.0",
+    "eslint": "^9.30.0",
+    "typescript-eslint": "^8.35.0"
+  }
+}
