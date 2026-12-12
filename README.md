@@ -38,7 +38,7 @@ curl -X POST -H "x-admin-token: YOUR_TOKEN" http://localhost:3001/api/admin/sync
 curl -X POST -H "x-admin-token: YOUR_TOKEN" http://localhost:3001/api/admin/sync/universe
 ```
 
-Add `?force=true` only for deliberate validation. Without it, profiles/fundamentals are cached for seven days, SEC data for one day, and prices for twelve hours. Alpha Vantage calls and symbols are sequential. Successful writes remain committed if a later dataset or symbol fails.
+Add `?force=true` only for deliberate validation. Ordinary reads go through the backend `MarketDataGateway`: latest-price freshness is 30 minutes, daily history 12 hours, profiles/fundamentals seven days, earnings and SEC filings one day, and ETF profiles 30 days. Usable stale data may be returned with an explicit stale marker while one in-process refresh runs. Missing data is fetched synchronously. Concurrent identical requests are coalesced and rate-limit responses activate a cooldown rather than aggressive retries.
 
 Local-development protection uses the `x-admin-token` header; it is not a production authentication system. Status and quality routes use the same protection:
 
@@ -54,9 +54,12 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run backtest -- --symbols AAPL,MSFT --start 2024-01-01 --end 2026-01-01
 npx prisma validate --schema apps/api/prisma/schema.prisma
 RUN_DB_INTEGRATION=true npm test -w @market-beacon/api
 ```
+
+See `BACKTESTING.md` for point-in-time rules, look-ahead protections, result fields, and current data limitations.
 
 ## API
 
@@ -69,13 +72,14 @@ Admin endpoints: `POST /api/admin/sync/:symbol`, `POST /api/admin/sync/universe`
 ## Data limitations
 
 - The UI explicitly labels prices as cached end-of-day data, not real time.
+- Supabase/PostgreSQL is application state plus a selective normalized cache, not a permanent mirror of every provider dataset. Retention depends on provider licensing.
 - Alpha Vantage free access is heavily quota constrained, while equity sync uses multiple endpoints. Stage 1.5 deliberately limits the smoke universe to four symbols and caches fresh datasets.
 - `TIME_SERIES_DAILY` does not provide adjusted close; that field remains unavailable. The adjusted daily endpoint is premium according to Alpha Vantage documentation.
 - ETF profile availability depends on the Alpha Vantage plan. The adapter supports it but treats unavailable profile data as missing.
 - SEC public data requires no key. This project uses only read-only submissions/company-facts APIs, sends the configured identifying User-Agent, and spaces requests. It does not use filer tokens or submission APIs.
 - ROIC and debt-to-equity remain unavailable unless a provider supplies enough normalized inputs. Missing values render as “Data unavailable,” never fake zeroes.
-- The current configured Supabase direct hostname did not resolve during Stage 1.5 validation. Migration, seed, database integration, persistence, and full end-to-end UI validation remain blocked until `DATABASE_URL` is replaced with a reachable direct or pooler URL.
-- The configured `SEC_USER_AGENT` remained the example placeholder during validation. No SEC request was sent with a false identity; SEC real-data validation remains blocked until a real contact address is supplied.
+- PostgreSQL connectivity uses the configured Supabase session pooler; migrations, seed, and real database integration tests have passed.
+- SEC submissions and company facts have been validated with the configured identifying User-Agent; no EDGAR filer or user tokens are used.
 - Real Alpha checks confirmed AAPL overview data and SPY daily OHLCV data. `OVERVIEW` did not support SPY, so ETFs now follow a separate price/profile path. The subsequent ETF-profile request was rate-limited.
 - The current production bundle emits a non-blocking size warning because the charting library is included on the detail route. Route-level code splitting is a reasonable next performance refinement.
 - The dependency audit reports a high-severity recursive-merge advisory in Prisma's configuration dependency with no upstream fix currently available; it is not used on untrusted application payloads here and should be updated when Prisma publishes a patched release.

@@ -7,4 +7,4 @@ coverage/
 *.log
 .DS_Store
 apps/api/prisma/*.db*
-
+backtest-results*.json

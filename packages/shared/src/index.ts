@@ -10,16 +10,23 @@ export interface EarningsData { fiscalDate: string; reportedDate: string | null;
 export interface FilingData { accessionNumber: string; formType: string; filingDate: string; reportDate: string | null; primaryDocument: string | null; filingUrl: string }
 export interface EtfProfile { symbol: string; netAssets: number | null; expenseRatio: number | null; holdings: Array<{ symbol: string; name: string; weight: number | null }> }
 export interface FinancialStatement { fiscalDate: string; period: string; currency?: string | null; revenue?: number | null; grossProfit?: number | null; operatingIncome?: number | null; netIncome?: number | null; cash?: number | null; totalDebt?: number | null; operatingCashFlow?: number | null; capitalExpenditure?: number | null }
+export type MarketDataSource = 'ALPHA_VANTAGE' | 'ALPACA';
+export type PriceAdjustment = 'RAW' | 'SPLIT' | 'DIVIDEND' | 'ALL';
+export interface HistoricalPriceRequest { startDate?: string; endDate?: string; adjustment?: PriceAdjustment }
+export interface CorporateAction { id: string; symbol: string; type: 'CASH_DIVIDEND' | 'FORWARD_SPLIT' | 'REVERSE_SPLIT'; effectiveDate: string; exDate: string | null; payableDate: string | null; cashAmount: number | null; splitFrom: number | null; splitTo: number | null }
 
 export interface MarketDataProvider {
+  readonly providerId: MarketDataSource;
   searchSymbols(query: string): Promise<SymbolSearchResult[]>;
-  getDailyPrices(symbol: string): Promise<HistoricalPrice[]>;
+  getDailyPrices(symbol: string, range?: HistoricalPriceRequest): Promise<HistoricalPrice[]>;
   getCompanyProfile(symbol: string): Promise<CompanyProfile>;
   getEarnings(symbol: string): Promise<EarningsData[]>;
   getIncomeStatements(symbol: string): Promise<FinancialStatement[]>;
   getBalanceSheets(symbol: string): Promise<FinancialStatement[]>;
   getCashFlows(symbol: string): Promise<FinancialStatement[]>;
   getEtfProfile(symbol: string): Promise<EtfProfile | null>;
+  getDailyPriceCapabilities?(): { supportsDateRange: boolean; maxSessions: number | null };
+  getCorporateActions?(symbols: string[], range: { startDate: string; endDate: string }): Promise<CorporateAction[]>;
 }
 
 export interface ScoreBreakdown { quality: number | null; growth: number | null; valuation: number | null; pullback: number | null; risk: number | null; overall: number | null }

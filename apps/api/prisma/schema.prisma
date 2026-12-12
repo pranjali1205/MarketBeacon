@@ -43,8 +43,33 @@ model Company {
   filings           Filing[]
   signals           OpportunitySignal[]
   syncAttempts      SyncAttempt[]
+  datasetCoverages  DatasetCoverage[]
 
   @@map("companies")
+}
+
+model DatasetCoverage {
+  id                String   @id @default(cuid())
+  companyId         String   @map("company_id")
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  datasetType       String   @map("dataset_type")
+  market            String   @default("US_EQUITIES")
+  source            String
+  requestedStart    DateTime @map("requested_start") @db.Date
+  requestedEnd      DateTime @map("requested_end") @db.Date
+  status            String
+  expectedSessions  Int      @map("expected_sessions")
+  availableSessions Int      @map("available_sessions")
+  missingSessions   Json     @map("missing_sessions")
+  marketNotOpen     Json     @map("market_not_open")
+  providerAccess    String   @map("provider_access")
+  coveragePercent   Float    @map("coverage_percent")
+  checkedAt         DateTime @default(now()) @map("checked_at")
+  providerFetchedAt DateTime? @map("provider_fetched_at")
+
+  @@unique([companyId, datasetType, source, requestedStart, requestedEnd])
+  @@index([companyId, datasetType, requestedStart, requestedEnd])
+  @@map("dataset_coverages")
 }
 
 model PriceHistory {

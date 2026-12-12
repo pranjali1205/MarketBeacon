@@ -13,7 +13,8 @@
     "db:generate": "npm run db:generate -w @market-beacon/api",
     "db:migrate": "npm run db:migrate -w @market-beacon/api",
     "db:seed": "npm run db:seed -w @market-beacon/api",
-    "sync:smoke-test": "npm run sync:smoke-test -w @market-beacon/api"
+    "sync:smoke-test": "npm run sync:smoke-test -w @market-beacon/api",
+    "backtest": "npm run backtest -w @market-beacon/api --"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

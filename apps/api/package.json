@@ -12,7 +12,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "sync:smoke-test": "tsx src/smoke-test.ts"
+    "sync:smoke-test": "tsx src/smoke-test.ts",
+    "backtest": "tsx src/backtesting/cli.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",

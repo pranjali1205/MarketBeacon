@@ -10,7 +10,9 @@ const numberOrNull = (value: unknown): number | null => {
 const percentOrNull = (value: unknown) => typeof value === 'string' && value.endsWith('%') ? numberOrNull(value.slice(0, -1)) : numberOrNull(value);
 
 export class AlphaVantageProvider implements MarketDataProvider {
+  readonly providerId = 'ALPHA_VANTAGE' as const;
   constructor(private readonly apiKey: string, private readonly fetcher: typeof fetch = fetch) {}
+  getDailyPriceCapabilities() { return { supportsDateRange: false, maxSessions: 100 }; }
 
   private async request(fn: string, symbol?: string, extra: Record<string, string> = {}): Promise<Json> {
     const params = new URLSearchParams({ function: fn, apikey: this.apiKey, ...extra });
@@ -18,7 +20,11 @@ export class AlphaVantageProvider implements MarketDataProvider {
     let response: Response;
     try { response = await this.fetcher(`https://www.alphavantage.co/query?${params}`); }
     catch { throw new ProviderError('Alpha Vantage is currently unreachable.', 'NETWORK_ERROR', 'ALPHA_VANTAGE', true); }
-    if (!response.ok) throw new ProviderError(`Alpha Vantage returned HTTP ${response.status}.`, response.status === 429 ? 'RATE_LIMITED' : 'NETWORK_ERROR', 'ALPHA_VANTAGE', response.status >= 500 || response.status === 429);
+    if (!response.ok) {
+      const retryAfter = response.headers.get('retry-after');
+      const retryAfterMs = retryAfter && Number.isFinite(Number(retryAfter)) ? Number(retryAfter) * 1000 : undefined;
+      throw new ProviderError(`Alpha Vantage returned HTTP ${response.status}.`, response.status === 429 ? 'RATE_LIMITED' : 'NETWORK_ERROR', 'ALPHA_VANTAGE', response.status >= 500 || response.status === 429, retryAfterMs);
+    }
     let data: Json;
     try { data = await response.json() as Json; } catch { throw new ProviderError('Alpha Vantage returned malformed JSON.', 'DATA_VALIDATION_ERROR'); }
     const notice = String(data.Note ?? data.Information ?? '');
@@ -34,7 +40,7 @@ export class AlphaVantageProvider implements MarketDataProvider {
     return (data.bestMatches ?? []).map((row: Json) => ({ symbol: row['1. symbol'], name: row['2. name'], exchange: row['4. region'] ?? null, assetType: /ETF/i.test(row['3. type']) ? 'ETF' : 'STOCK', country: row['4. region'] ?? null }));
   }
 
-  async getDailyPrices(symbol: string): Promise<HistoricalPrice[]> {
+  async getDailyPrices(symbol: string, range: { startDate?: string; endDate?: string } = {}): Promise<HistoricalPrice[]> {
     const data = await this.request('TIME_SERIES_DAILY', symbol, { outputsize: 'compact' });
     const series = data['Time Series (Daily)'];
     if (!series || typeof series !== 'object') throw new ProviderError('Daily price data is unavailable for this symbol.', 'DATA_VALIDATION_ERROR');
@@ -43,7 +49,7 @@ export class AlphaVantageProvider implements MarketDataProvider {
       const open = numberOrNull(row['1. open']); const high = numberOrNull(row['2. high']); const low = numberOrNull(row['3. low']); const close = numberOrNull(row['4. close']); const volume = numberOrNull(row['5. volume']);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || open === null || high === null || low === null || close === null || volume === null || volume < 0 || high < low) throw new ProviderError(`Alpha Vantage returned invalid OHLCV data for ${date}.`, 'DATA_VALIDATION_ERROR');
       return { date, open, high, low, close, adjustedClose: null, volume };
-    }).sort((a, b) => a.date.localeCompare(b.date));
+    }).sort((a, b) => a.date.localeCompare(b.date)).filter(item => (!range.startDate || item.date >= range.startDate) && (!range.endDate || item.date <= range.endDate));
   }
 
   async getCompanyProfile(symbol: string): Promise<CompanyProfile> {

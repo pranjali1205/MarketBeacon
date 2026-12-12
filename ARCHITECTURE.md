@@ -3,11 +3,15 @@
 ## System flow
 
 ```text
-Alpha Vantage ─┐
-               ├─> provider adapters -> validation/normalization -> ingestion -> PostgreSQL
-SEC EDGAR ─────┘                                                      |
-                                                                     v
-React dashboard <- Fastify read API <- cached records + deterministic scoring snapshots
+React dashboard -> Fastify API -> MarketDataGateway -> freshness / coverage decision
+                                             |                    |
+                                             | fresh/stale cache  | missing/refresh
+                                             v                    v
+                                      PostgreSQL cache <- normalized provider adapters
+                                                                  |
+                                                    Alpha Vantage / SEC EDGAR
+
+Normalized gateway data -> existing deterministic scorer -> OpportunitySignal
 ```
 
 ## Frontend
@@ -18,17 +22,31 @@ React dashboard <- Fastify read API <- cached records + deterministic scoring sn
 
 `apps/api` is a Fastify service. Public routes are read-only. Manual sync routes require an `x-admin-token`; this is intentionally simple local-development protection, not production identity/authentication. Zod validates configuration and route symbols. Logs redact admin authorization data and never include the Alpha Vantage key.
 
-## Database and provenance
+## Database, cache, and provenance
 
-Prisma models map to PostgreSQL tables for Company, PriceHistory, CompanyFundamentals, EarningsEvent, Filing, OpportunitySignal, SyncRun, and SyncAttempt. Composite unique keys make price, fundamental, earnings, and filing ingestion idempotent. External datasets carry source and retrieval timestamps separately from market/fiscal/report dates. Structured signal explanations use JSON arrays; core financial values stay typed relational columns.
+Prisma models map to PostgreSQL tables for Company, PriceHistory, CompanyFundamentals, EarningsEvent, Filing, OpportunitySignal, SyncRun, and SyncAttempt. Composite unique keys make price, fundamental, earnings, and filing writes idempotent. External datasets carry source and retrieval timestamps separately from market/fiscal/report dates. Structured signal explanations use JSON arrays; core financial values stay typed relational columns.
+
+Supabase/PostgreSQL is application state, normalized selective cache, selective historical coverage, and derived Beacon results. It is **not** intended to mirror every provider's complete dataset. Retention must follow the applicable provider license; a technically cacheable response is not automatically licensed for permanent storage.
 
 ## Market data and SEC
 
 The shared `MarketDataProvider` interface owns normalized domain results. `AlphaVantageProvider` is the only code aware of Alpha Vantage response keys. `SecDataProvider` wraps public EDGAR submissions and company-facts access, supplies the configured User-Agent, spaces requests, and never invokes filing submission APIs.
 
+`MarketDataGateway` is the backend-only data gateway. It exposes provider-independent latest-price, ranged-price-history, fundamentals, earnings, ETF-profile, and filing operations. It reads normalized cache rows, applies centralized freshness policies, coalesces concurrent identical requests, remembers provider rate-limit cooldowns, calls adapters only when needed, and persists normalized results. Neither React nor the scoring engine knows which provider supplied a value.
+
+Freshness states are `FRESH`, `STALE`, `MISSING`, and `ERROR`. Fresh data returns immediately. Dashboard-friendly stale data returns immediately and revalidates in-process; refresh failure leaves the response explicitly stale. Missing data is fetched synchronously. Errors remain actionable and are never replaced with fabricated values.
+
+Initial policies are centralized in `apps/api/src/data-freshness.ts`: latest price 30 minutes, daily history 12 hours, fundamentals 7 days, earnings and SEC filings 24 hours, ETF profile 30 days, and a 15-minute fallback provider cooldown after rate limiting. These are operational heuristics, not statements about provider publication schedules.
+
+Existing rows provide `source` and `fetchedAt`. Price rows also provide the market session date. `DatasetCoverage` is the minimal persisted ledger for a company/dataset/provider/requested range. It records expected and available sessions, exact missing expected dates and reasons, percentage, provider-access state, and check/fetch timestamps.
+
+The provider-independent `US_EQUITIES` trading calendar follows the [NYSE hours and calendars methodology](https://www.nyse.com/markets/hours-calendars), excluding weekends, standard observed full holidays, and known exceptional closures. These excluded dates are retained as `MARKET_NOT_OPEN`, not as price gaps. Early-close days remain expected daily sessions. Coverage states are `COMPLETE`, `PARTIAL`, and `MISSING`; they do not replace freshness states. Alpha Vantage advertises a compact maximum of 100 sessions through its adapter capability metadata. Older expected dates outside a returned compact window are persisted as `DATA_NOT_AVAILABLE_FROM_PROVIDER`, preventing repeated requests for the same impossible range. Missing dates within a provider-returned span are `DATA_NOT_RETURNED`, while unattempted dates are `DATA_NOT_REQUESTED`.
+
 ## Ingestion
 
-`IngestionService` applies dataset freshness windows, processes the four-symbol smoke universe sequentially, persists successful datasets before later calls, and records provider attempts. ETFs avoid stock-only overview/earnings assumptions. For SEC-capable companies it maps ticker → persisted CIK → submissions/company facts → filing metadata. A later scheduler can invoke the same service without changing providers or routes.
+`IngestionService` is now the manual orchestration and signal-snapshot layer. It calls the gateway rather than provider adapters, processes the four-symbol smoke universe sequentially, records provider attempts, and persists scoring outputs. ETFs avoid stock-only fundamentals/earnings assumptions. SEC refresh maps ticker → persisted CIK → incremental cached submissions/company facts/filing metadata.
+
+Synchronous refresh is used when a requested dataset is missing or an explicit forced admin sync is requested. Stale-while-revalidate is used for ordinary price, fundamental, earnings, and filing reads when usable cached rows exist. Refresh promises are in-process only: a server restart can abandon them, and no background-job infrastructure is introduced at this stage.
 
 ## Scoring
 
